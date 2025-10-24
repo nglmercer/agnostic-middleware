@@ -56,7 +56,7 @@ export default defineConfig([
  * Universal middleware library that works in any JavaScript runtime.
  * For browser-specific utilities, see: examples/browser-utilities/
  *
- * Visit: https://github.com/your-username/agnostic-middleware
+ * Visit: https://github.com/nglmercer/agnostic-middleware
  */`,
       footer: `
 // Export core utilities for browser usage

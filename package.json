@@ -80,10 +80,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/your-username/agnostic-middleware.git"
+    "url": "https://github.com/nglmercer/agnostic-middleware.git"
   },
   "bugs": {
-    "url": "https://github.com/your-username/agnostic-middleware/issues"
+    "url": "https://github.com/nglmercer/agnostic-middleware/issues"
   },
-  "homepage": "https://github.com/your-username/agnostic-middleware#readme"
+  "homepage": "https://github.com/nglmercer/agnostic-middleware#readme"
 }
