@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>AgnosticMiddleware - Console Example</title>
+    </head>
+    <body></body>
+    <script>
+        (!(function (e, t) {
+            "object" == typeof exports && "undefined" != typeof module
+                ? t(exports)
+                : "function" == typeof define && define.amd
+                  ? define(["exports"], t)
+                  : t(
+                        ((e =
+                            "undefined" != typeof globalThis
+                                ? globalThis
+                                : e || self).AgnosticMiddleware = {}),
+                    );
+        })(this, function (e) {
+            "use strict";
+            class t {
+                constructor() {
+                    ((this.middlewares = []),
+                        (this.eventListeners = new Map()));
+                }
+                use(e, t = {}) {
+                    const r = {
+                        fn: e,
+                        options: {
+                            id:
+                                t.id ||
+                                `middleware_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                            priority: t.priority || 0,
+                            optional: t.optional || !1,
+                            tags: t.tags || [],
+                        },
+                    };
+                    return (
+                        this.middlewares.push(r),
+                        this.sortMiddlewares(),
+                        this
+                    );
+                }
+                remove(e) {
+                    return (
+                        (this.middlewares = this.middlewares.filter(
+                            (t) => t.options.id !== e,
+                        )),
+                        this
+                    );
+                }
+                replace(e, t, r = {}) {
+                    const i = this.middlewares.findIndex(
+                        (t) => t.options.id === e,
+                    );
+                    return (
+                        -1 !== i &&
+                            ((this.middlewares[i] = {
+                                fn: t,
+                                options: {
+                                    id: r.id || e,
+                                    priority:
+                                        r.priority ||
+                                        this.middlewares[i]?.options.priority ||
+                                        0,
+                                    optional:
+                                        r.optional ||
+                                        this.middlewares[i]?.options.optional ||
+                                        !1,
+                                    tags:
+                                        r.tags ||
+                                        this.middlewares[i]?.options.tags ||
+                                        [],
+                                },
+                            }),
+                            this.sortMiddlewares()),
+                        this
+                    );
+                }
+                getMiddlewares() {
+                    return [...this.middlewares];
+                }
+                getByTag(e) {
+                    return this.middlewares.filter(
+                        (t) => t.options.tags?.includes(e) || !1,
+                    );
+                }
+                clear() {
+                    return ((this.middlewares = []), this);
+                }
+                async execute(e, t = {}) {
+                    const r = performance.now();
+                    let i,
+                        n = { ...e },
+                        o = 0;
+                    this.emit("chain:start", { context: n });
+                    try {
+                        const e = this.getSortedMiddlewares(),
+                            i = t.maxExecutions ?? e.length;
+                        for (let r = 0; r < Math.min(i, e.length); r++) {
+                            const i = e[r];
+                            try {
+                                this.emit("middleware:start", {
+                                    middleware: i,
+                                    context: n,
+                                });
+                                const e = await this.executeMiddleware(i, n, t);
+                                if (
+                                    (this.emit("middleware:end", {
+                                        middleware: i,
+                                        context: n,
+                                        executionTime: e.executionTime,
+                                    }),
+                                    e.error && !i?.options.optional)
+                                )
+                                    throw e.error;
+                                if (e.error && i?.options.optional) {
+                                    (console.warn(
+                                        `Optional middleware ${i?.options.id} failed:`,
+                                        e.error,
+                                    ),
+                                        o++);
+                                    continue;
+                                }
+                                if (!e.continue) {
+                                    o++;
+                                    break;
+                                }
+                                (void 0 !== e.data && (n = { ...n, ...e.data }),
+                                    o++);
+                            } catch (e) {
+                                const t =
+                                    e instanceof Error
+                                        ? e
+                                        : new Error(String(e));
+                                if (
+                                    (this.emit("middleware:error", {
+                                        middleware: i,
+                                        context: n,
+                                        error: t,
+                                    }),
+                                    !i?.options.optional)
+                                )
+                                    throw t;
+                                o++;
+                                continue;
+                            }
+                        }
+                        return (
+                            this.emit("chain:end", {
+                                context: n,
+                                executionTime: performance.now() - r,
+                            }),
+                            {
+                                context: n,
+                                success: !0,
+                                executedCount: o,
+                                executionTime: performance.now() - r,
+                            }
+                        );
+                    } catch (e) {
+                        if (
+                            ((i =
+                                e instanceof Error ? e : new Error(String(e))),
+                            this.emit("chain:error", { context: n, error: i }),
+                            t.throwOnError)
+                        )
+                            throw i;
+                        return {
+                            context: n,
+                            success: !1,
+                            error: i,
+                            executedCount: o,
+                            executionTime: performance.now() - r,
+                        };
+                    }
+                }
+                on(e, t) {
+                    return (
+                        this.eventListeners.has(e) ||
+                            this.eventListeners.set(e, new Set()),
+                        this.eventListeners.get(e).add(t),
+                        this
+                    );
+                }
+                off(e, t) {
+                    const r = this.eventListeners.get(e);
+                    return (r && r.delete(t), this);
+                }
+                clone() {
+                    const e = new t();
+                    return (
+                        (e.middlewares = this.middlewares.map((e) => ({
+                            ...e,
+                        }))),
+                        e
+                    );
+                }
+                sortMiddlewares() {
+                    this.middlewares.sort(
+                        (e, t) =>
+                            (t.options.priority || 0) -
+                            (e.options.priority || 0),
+                    );
+                }
+                getSortedMiddlewares() {
+                    return [...this.middlewares].sort(
+                        (e, t) =>
+                            (t.options.priority || 0) -
+                            (e.options.priority || 0),
+                    );
+                }
+                async executeMiddleware(e, t, r) {
+                    const i = performance.now();
+                    try {
+                        let n;
+                        const o = new Promise((t, i) => {
+                                r.timeout &&
+                                    r.timeout > 0 &&
+                                    (n = setTimeout(() => {
+                                        i(
+                                            new Error(
+                                                `Middleware ${e.options.id} timed out after ${r.timeout}ms`,
+                                            ),
+                                        );
+                                    }, r.timeout));
+                            }),
+                            s = async () => ({ continue: !0 }),
+                            a = e.fn(t, s),
+                            d = await Promise.race([a, o]);
+                        return (
+                            n && clearTimeout(n),
+                            { ...d, executionTime: performance.now() - i }
+                        );
+                    } catch (e) {
+                        return {
+                            continue: !1,
+                            error:
+                                e instanceof Error ? e : new Error(String(e)),
+                            executionTime: performance.now() - i,
+                        };
+                    }
+                }
+                emit(e, t) {
+                    const r = this.eventListeners.get(e);
+                    r &&
+                        r.forEach((r) => {
+                            try {
+                                r(e, t);
+                            } catch (t) {
+                                console.error(
+                                    `Error in event listener for ${e}:`,
+                                    t,
+                                );
+                            }
+                        });
+                }
+            }
+            function createMiddlewareChain() {
+                return new t();
+            }
+            ("undefined" == typeof performance &&
+                (globalThis.performance = {
+                    now: () => Date.now(),
+                    mark: () => {},
+                    measure: () => {},
+                    getEntriesByName: () => [],
+                    getEntriesByType: () => [],
+                    clearMarks: () => {},
+                    clearMeasures: () => {},
+                    timeOrigin: Date.now(),
+                    timing: {
+                        navigationStart: 0,
+                        loadEventEnd: 0,
+                        domContentLoadedEventEnd: 0,
+                    },
+                    navigation: { type: 0, redirectCount: 0 },
+                }),
+                "undefined" == typeof console &&
+                    (globalThis.console = {
+                        log: (...e) => {},
+                        warn: (...e) => {},
+                        error: (...e) => {},
+                        info: (...e) => {},
+                        debug: (...e) => {},
+                    }),
+                "undefined" == typeof process &&
+                    (globalThis.process = {
+                        env: {},
+                        nextTick: (e) => setTimeout(e, 0),
+                        on: () => {},
+                        off: () => {},
+                    }));
+            const r = "undefined" != typeof process && process.versions?.node,
+                i = "undefined" != typeof window,
+                n = "undefined" != typeof self && "undefined" == typeof window,
+                o = void 0 !== globalThis.Deno,
+                s = void 0 !== globalThis.Bun,
+                a = {
+                    isNode: r,
+                    isBrowser: i,
+                    isWebWorker: n,
+                    isDeno: o,
+                    isBun: s,
+                    name: r
+                        ? "node"
+                        : i
+                          ? "browser"
+                          : o
+                            ? "deno"
+                            : s
+                              ? "bun"
+                              : "unknown",
+                    version: r
+                        ? process.versions.node
+                        : (s && globalThis.Bun?.version) || "unknown",
+                },
+                middlewares = {
+                    logger:
+                        (e = "[Middleware]") =>
+                        async (e, t) => {
+                            const r = await t();
+                            return r;
+                        },
+                    timer:
+                        (e = "operation") =>
+                        async (e, t) => {
+                            const r = performance.now(),
+                                i = await t();
+                            return ((performance.now() - r).toFixed(2), i);
+                        },
+                    validator:
+                        (e, t = "Validation failed") =>
+                        async (r, i) =>
+                            e(r) ? i() : { continue: !1, error: new Error(t) },
+                    transformer: (e) => async (t, r) => {
+                        const i = e(t);
+                        return { ...(await r()), data: i };
+                    },
+                    conditional: (e, t) => async (r, i) =>
+                        e(r) ? t(r, i) : i(),
+                    rateLimiter: (e, t, r = () => "default") => {
+                        const i = new Map();
+                        return async (n, o) => {
+                            const s = r(n),
+                                a = Date.now(),
+                                d = i.get(s);
+                            return !d || a > d.resetTime
+                                ? (i.set(s, { count: 1, resetTime: a + t }),
+                                  o())
+                                : d.count >= e
+                                  ? {
+                                        continue: !1,
+                                        error: new Error(
+                                            `Rate limit exceeded for ${s}`,
+                                        ),
+                                    }
+                                  : (d.count++, o());
+                        };
+                    },
+                };
+            ((e.MiddlewareChain = t),
+                (e.createChain = createMiddlewareChain),
+                (e.createMiddlewareChain = createMiddlewareChain),
+                (e.isBrowser = i),
+                (e.isBun = s),
+                (e.isDeno = o),
+                (e.isNode = r),
+                (e.isWebWorker = n),
+                (e.middlewares = middlewares),
+                (e.runtime = a),
+                Object.defineProperty(e, "__esModule", { value: !0 }));
+        }),
+            "undefined" != typeof window &&
+                (window.AgnosticMiddleware.createChain =
+                    window.AgnosticMiddleware.createMiddlewareChain));
+    </script>
+    <script>
+        async function test() {
+            // Console-only example using AgnosticMiddleware
+            console.log("=== AgnosticMiddleware Console Example ===\n");
+
+            // Create a middleware chain
+            const chain = window.AgnosticMiddleware.createChain();
+
+            // Add event listeners to show chain execution
+            chain.on("chain:start", (event, data) => {
+                console.log("🚀 Chain started");
+            });
+
+            chain.on("chain:end", (event, data) => {
+                console.log(
+                    `✅ Chain completed in ${data.executionTime.toFixed(2)}ms`,
+                );
+                console.log(`📊 Executed ${data.executedCount} middlewares`);
+                console.log(`🎯 Final context:`, data.context);
+            });
+
+            chain.on("chain:error", (event, data) => {
+                console.log("❌ Chain failed:", data.error.message);
+            });
+
+            chain.on("middleware:start", (event, data) => {
+                console.log(`⚡ Executing: ${data.middleware.options.id}`);
+            });
+
+            chain.on("middleware:end", (event, data) => {
+                console.log(
+                    `✓ Completed: ${data.middleware.options.id} (${data.executionTime.toFixed(2)}ms)`,
+                );
+            });
+
+            chain.on("middleware:error", (event, data) => {
+                console.log(
+                    `✗ Error in ${data.middleware.options.id}:`,
+                    data.error.message,
+                );
+            });
+
+            // Example 1: Basic middleware chain
+            console.log("\n--- Example 1: Basic Chain ---");
+
+            // Add some middlewares
+            chain.use(
+                async (context, next) => {
+                    console.log("📝 Processing request...");
+                    context.step1 = "completed";
+                    return await next();
+                },
+                { id: "processor" },
+            );
+
+            chain.use(
+                async (context, next) => {
+                    console.log("🔍 Validating data...");
+                    context.validated = true;
+                    return await next();
+                },
+                { id: "validator" },
+            );
+
+            chain.use(
+                async (context, next) => {
+                    console.log("💾 Saving data...");
+                    context.saved = true;
+                    return await next();
+                },
+                { id: "saver" },
+            );
+
+            // Execute the chain
+            const result1 = await chain.execute({
+                requestId: "req-001",
+                data: "example data",
+            });
+
+            console.log("Result:", result1.success ? "SUCCESS" : "FAILED");
+            console.log("");
+
+            // Example 2: Chain with priority ordering
+            console.log("--- Example 2: Priority-based Execution ---");
+
+            // Clear previous middlewares
+            chain.clear();
+
+            // Add middlewares with different priorities
+            chain.use(
+                async (context, next) => {
+                    console.log("🏁 Final step");
+                    context.final = "done";
+                    return await next();
+                },
+                { id: "final", priority: 1 },
+            );
+
+            chain.use(
+                async (context, next) => {
+                    console.log("🔥 High priority middleware");
+                    context.highPriority = "executed";
+                    return await next();
+                },
+                { id: "high-priority", priority: 100 },
+            );
+
+            chain.use(
+                async (context, next) => {
+                    console.log("📋 Medium priority middleware");
+                    context.mediumPriority = "executed";
+                    return await next();
+                },
+                { id: "medium-priority", priority: 50 },
+            );
+
+            const result2 = await chain.execute({
+                test: "priority-test",
+            });
+
+            console.log("");
+
+            // Example 3: Error handling with optional middleware
+            console.log("--- Example 3: Error Handling ---");
+
+            chain.clear();
+
+            // Add a middleware that will fail
+            chain.use(
+                async (context, next) => {
+                    console.log("⚠️  This middleware will fail");
+                    throw new Error("Something went wrong!");
+                },
+                { id: "failing-middleware" },
+            );
+
+            // Add an optional middleware that also fails
+            chain.use(
+                async (context, next) => {
+                    console.log(
+                        "💭 Optional middleware (will fail but continue)",
+                    );
+                    throw new Error("Optional failure");
+                },
+                { id: "optional-failing", optional: true },
+            );
+
+            // Add a final middleware
+            chain.use(
+                async (context, next) => {
+                    console.log("🎉 This should not execute");
+                    context.reached = "final";
+                    return await next();
+                },
+                { id: "final-after-error" },
+            );
+
+            const result3 = await chain.execute(
+                {
+                    errorTest: true,
+                },
+                { throwOnError: false },
+            );
+
+            console.log("Result:", result3.success ? "SUCCESS" : "FAILED");
+            if (!result3.success) {
+                console.log("Error:", result3.error.message);
+            }
+            console.log("");
+
+            // Example 4: Built-in middlewares
+            console.log("--- Example 4: Built-in Middlewares ---");
+
+            chain.clear();
+
+            // Use built-in logger middleware
+            const logger =
+                window.AgnosticMiddleware.middlewares.logger("[CHAIN]");
+            chain.use(logger, { id: "logger" });
+
+            // Use built-in validator middleware
+            const validator = window.AgnosticMiddleware.middlewares.validator(
+                (context) => context.value && context.value > 0,
+                "Value must be positive",
+            );
+            chain.use(validator, { id: "positive-validator" });
+
+            // Use built-in transformer middleware
+            const transformer =
+                window.AgnosticMiddleware.middlewares.transformer(
+                    (context) => ({
+                        ...context,
+                        transformed: context.value * 2,
+                    }),
+                );
+            chain.use(transformer, { id: "doubler" });
+
+            const result4 = await chain.execute(
+                {
+                    value: 42,
+                },
+                { throwOnError: false },
+            );
+
+            console.log("Result:", result4.success ? "SUCCESS" : "FAILED");
+            console.log("");
+
+            // Example 5: Rate limiting
+            console.log("--- Example 5: Rate Limiting ---");
+
+            chain.clear();
+
+            const rateLimiter =
+                window.AgnosticMiddleware.middlewares.rateLimiter(
+                    2, // max 2 requests
+                    1000, // per 1000ms
+                    (context) => context.userId || "anonymous",
+                );
+
+            chain.use(rateLimiter, { id: "rate-limiter" });
+
+            chain.use(
+                async (context, next) => {
+                    console.log(
+                        `📦 Processing request for ${context.userId || "anonymous"}`,
+                    );
+                    return await next();
+                },
+                { id: "request-handler" },
+            );
+
+            // Test rate limiting
+            for (let i = 1; i <= 4; i++) {
+                console.log(`\nRequest ${i}:`);
+                const result = await chain.execute(
+                    {
+                        userId: "user123",
+                        requestId: i,
+                    },
+                    { throwOnError: false },
+                );
+                console.log(
+                    "Result:",
+                    result.success ? "SUCCESS" : result.error.message,
+                );
+            }
+
+            console.log("\n=== Example completed ===");
+        }
+        test();
+    </script>
+</html>
